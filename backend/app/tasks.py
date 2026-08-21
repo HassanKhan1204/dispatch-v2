@@ -1,7 +1,7 @@
 import os
 import json
 
-import anthropic
+import google.generativeai as genai
 
 from app.celery_app import celery_app
 from app.database import SessionLocal
@@ -16,7 +16,8 @@ SYSTEM_PROMPT = (
     'friendly first response), "reasoning": string (one short sentence)}'
 )
 
-client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+model = genai.GenerativeModel("gemini-2.5-flash", system_instruction=SYSTEM_PROMPT)
 
 
 @celery_app.task(name="app.tasks.classify_ticket")
@@ -27,13 +28,8 @@ def classify_ticket(ticket_id: str):
         if not ticket:
             return
 
-        response = client.messages.create(
-            model="claude-sonnet-4-6",
-            max_tokens=1000,
-            system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": f"Classify this ticket:\n\n{ticket.text}"}],
-        )
-        raw = "".join(block.text for block in response.content if hasattr(block, "text"))
+        response = model.generate_content(f"Classify this ticket:\n\n{ticket.text}")
+        raw = response.text
         cleaned = raw.replace("```json", "").replace("```", "").strip()
         parsed = json.loads(cleaned)
 
