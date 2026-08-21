@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dispatch — AI Ticket Triage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#12181C; --surface:#1A2228; --surface-2:#202B32; --border:#2A343B;
+    --text:#E8EDF0; --text-dim:#8C9AA3; --accent:#E8A33D;
+    --critical:#E4573D; --medium:#E8A33D; --low:#4FB286;
+    --font-display:'Space Grotesk','Segoe UI',system-ui,sans-serif;
+    --font-mono:'IBM Plex Mono',ui-monospace,'SF Mono',monospace;
+    --font-body:'Inter','Segoe UI',system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-body);min-height:100vh;}
+  .wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px;}
+  .hdr{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:22px;border-bottom:1px solid var(--border);padding-bottom:18px;}
+  .hdr-left{display:flex;align-items:baseline;gap:14px;}
+  .hdr h1{font-family:var(--font-display);font-weight:700;font-size:26px;margin:0;letter-spacing:-0.02em;}
+  .hdr .tag{font-family:var(--font-mono);font-size:11px;color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:2px 7px;letter-spacing:0.06em;}
+  .hdr-sub{font-family:var(--font-mono);font-size:12px;color:var(--text-dim);}
+  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:24px;}
+  .metric{background:var(--surface);padding:14px 16px;}
+  .metric .val{font-family:var(--font-mono);font-size:22px;font-weight:600;}
+  .metric .lbl{font-size:11px;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.06em;margin-top:2px;}
+  .metric.escalated .val{color:var(--critical);}
+  .intake{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:18px;margin-bottom:24px;}
+  .intake-hdr h2{font-family:var(--font-display);font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-dim);}
+  textarea{width:100%;min-height:84px;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--font-mono);font-size:13px;padding:12px;resize:vertical;outline:none;}
+  textarea:focus{border-color:var(--accent);}
+  .intake-actions{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;}
+  button{font-family:var(--font-body);font-weight:600;font-size:13px;border-radius:6px;border:1px solid transparent;padding:9px 16px;cursor:pointer;transition:transform .08s ease;}
+  button:active{transform:scale(0.97);}
+  .btn-primary{background:var(--accent);color:#1A1400;}
+  .btn-primary:disabled{opacity:0.5;cursor:not-allowed;}
+  .btn-ghost{background:transparent;border:1px solid var(--border);color:var(--text-dim);}
+  .btn-ghost:hover{border-color:var(--text-dim);color:var(--text);}
+  .status-line{font-family:var(--font-mono);font-size:12px;color:var(--accent);margin-top:10px;min-height:16px;}
+  .error-line{color:var(--critical);}
+  .board{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;}
+  .lane{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;min-height:200px;}
+  .lane-hdr{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--border);}
+  .dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+  .dot.critical{background:var(--critical);box-shadow:0 0 8px var(--critical);}
+  .dot.medium{background:var(--medium);}
+  .dot.low{background:var(--low);}
+  .lane-title{font-family:var(--font-display);font-weight:600;font-size:13px;text-transform:uppercase;letter-spacing:0.04em;}
+  .lane-count{font-family:var(--font-mono);font-size:12px;color:var(--text-dim);margin-left:auto;}
+  .empty-lane{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);opacity:0.5;padding:20px 0;text-align:center;}
+  .card{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px;animation:slideIn .35s ease;}
+  .card.pending{opacity:0.6;}
+  .card.escalate{border-color:var(--critical);border-style:dashed;}
+  @keyframes slideIn{from{opacity:0;transform:translateY(-8px);}to{opacity:1;transform:translateY(0);}}
+  .card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;}
+  .card-id{font-family:var(--font-mono);font-size:10px;color:var(--text-dim);}
+  .conf{font-family:var(--font-mono);font-size:11px;font-weight:600;}
+  .card-text{font-size:12.5px;color:var(--text-dim);line-height:1.45;margin-bottom:8px;}
+  .card-response{font-size:12px;line-height:1.5;background:var(--bg);border-radius:6px;padding:8px;border:1px solid var(--border);}
+  .card-response .lbl{font-family:var(--font-mono);font-size:10px;color:var(--accent);text-transform:uppercase;letter-spacing:0.05em;display:block;margin-bottom:4px;}
+  .escalate-flag{font-family:var(--font-mono);font-size:10px;color:var(--critical);margin-top:8px;}
+  .footer-note{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);text-align:center;margin-top:30px;opacity:0.6;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hdr">
+    <div class="hdr-left"><h1>DISPATCH</h1><span class="tag">AI TRIAGE</span></div>
+    <div class="hdr-sub">FastAPI + Celery + Postgres, live via Docker</div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric"><div class="val" id="m-total">0</div><div class="lbl">Processed</div></div>
+    <div class="metric escalated"><div class="val" id="m-escalated">0</div><div class="lbl">Escalated</div></div>
+    <div class="metric"><div class="val" id="m-conf">—</div><div class="lbl">Avg Confidence</div></div>
+    <div class="metric"><div class="val" id="m-time">0m</div><div class="lbl">Est. Time Saved</div></div>
+  </div>
+
+  <div class="intake">
+    <div class="intake-hdr"><h2>Intake Terminal</h2></div>
+    <textarea id="ticket-input" placeholder="Paste a support ticket here, or click 'Load Sample Ticket'..."></textarea>
+    <div class="intake-actions">
+      <button class="btn-primary" id="analyze-btn" onclick="submitTicket()">Analyze Ticket</button>
+      <button class="btn-ghost" onclick="loadSample()">Load Sample Ticket</button>
+      <button class="btn-ghost" onclick="refreshAll()">Refresh Board</button>
+    </div>
+    <div class="status-line" id="status-line"></div>
+  </div>
+
+  <div class="board">
+    <div class="lane" id="lane-critical"><div class="lane-hdr"><span class="dot critical"></span><span class="lane-title">Critical</span><span class="lane-count" id="count-critical">0</span></div><div class="empty-lane">No critical tickets yet</div></div>
+    <div class="lane" id="lane-medium"><div class="lane-hdr"><span class="dot medium"></span><span class="lane-title">Medium</span><span class="lane-count" id="count-medium">0</span></div><div class="empty-lane">No medium tickets yet</div></div>
+    <div class="lane" id="lane-low"><div class="lane-hdr"><span class="dot low"></span><span class="lane-title">Low</span><span class="lane-count" id="count-low">0</span></div><div class="empty-lane">No low tickets yet</div></div>
+  </div>
+
+  <div class="footer-note">Each ticket is queued via the API, classified asynchronously by a Celery worker calling Claude, and persisted in Postgres.</div>
+</div>
+
+<script>
+// Point this at your backend. Defaults to localhost:8000 for local Docker Compose.
+const API_BASE = window.API_BASE || "http://localhost:8000";
+
+let tickets = {}; // id -> ticket object
+
+const samples = [
+  "Subject: URGENT - Production down\nOur checkout page has been throwing 500 errors for the last 20 minutes. We're losing sales every minute this is down. Please help ASAP.",
+  "Subject: Can't find my invoice\nHi, I need last month's invoice for expense reporting but I can't find it anywhere in my account. Could someone point me to it?",
+  "Subject: Feature request - dark mode\nLoving the product so far! Would be great to have a dark mode option in a future update. Not urgent, just a nice-to-have.",
+  "Subject: Login loop issue\nEvery time I try to log in I get redirected back to the login page. Cleared cookies, tried incognito, still happening. This started this morning.",
+  "Subject: Billed twice this month\nI was charged twice for my subscription on the 3rd. Can you confirm this and refund the duplicate charge?",
+  "Subject: Security concern - suspicious login\nI got an email saying there was a login from a country I've never been to. Is my account compromised? Please advise immediately."
+];
+
+function loadSample(){
+  document.getElementById('ticket-input').value = samples[Math.floor(Math.random()*samples.length)];
+}
+
+function setStatus(msg, isError){
+  const el = document.getElementById('status-line');
+  el.textContent = msg;
+  el.className = 'status-line' + (isError ? ' error-line' : '');
+}
+
+async function submitTicket(){
+  const input = document.getElementById('ticket-input');
+  const text = input.value.trim();
+  if(!text){ setStatus('Paste or load a ticket first.', true); return; }
+
+  const btn = document.getElementById('analyze-btn');
+  btn.disabled = true;
+  setStatus('Submitting to queue...');
+
+  try{
+    const res = await fetch(`${API_BASE}/tickets`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+    if(!res.ok) throw new Error(`API error: ${res.status}`);
+    const ticket = await res.json();
+    tickets[ticket.id] = ticket;
+    renderTicket(ticket);
+    setStatus('Queued — worker is classifying...');
+    input.value = '';
+    pollTicket(ticket.id);
+  }catch(err){
+    setStatus('Could not reach the API: ' + err.message, true);
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function pollTicket(id, attempts = 0){
+  if(attempts > 30) { setStatus('Still processing — check Refresh Board shortly.'); return; }
+  try{
+    const res = await fetch(`${API_BASE}/tickets/${id}`);
+    const ticket = await res.json();
+    tickets[id] = ticket;
+    if(ticket.status === 'pending'){
+      setTimeout(() => pollTicket(id, attempts + 1), 1200);
+    }else{
+      renderTicket(ticket);
+      updateMetrics();
+      setStatus(ticket.status === 'done'
+        ? `Classified as ${ticket.category} / ${ticket.urgency} (${ticket.confidence}% confidence).`
+        : 'Classification failed — see console.');
+    }
+  }catch(err){
+    setStatus('Lost connection while polling: ' + err.message, true);
+  }
+}
+
+async function refreshAll(){
+  try{
+    const res = await fetch(`${API_BASE}/tickets`);
+    const list = await res.json();
+    tickets = {};
+    ['critical','medium','low'].forEach(clearLane);
+    list.reverse().forEach(t => { tickets[t.id] = t; renderTicket(t); });
+    updateMetrics();
+    setStatus(`Loaded ${list.length} tickets from the API.`);
+  }catch(err){
+    setStatus('Could not reach the API: ' + err.message, true);
+  }
+}
+
+function clearLane(u){
+  const lane = document.getElementById('lane-' + u);
+  lane.querySelectorAll('.card').forEach(c => c.remove());
+  if(!lane.querySelector('.empty-lane')){
+    const p = document.createElement('div');
+    p.className = 'empty-lane';
+    p.textContent = 'No ' + u + ' tickets yet';
+    lane.appendChild(p);
+  }
+}
+
+function renderTicket(t){
+  const urgency = ['critical','medium','low'].includes(t.urgency) ? t.urgency : 'medium';
+  const lane = document.getElementById('lane-' + urgency);
+  const emptyMsg = lane.querySelector('.empty-lane');
+  if(emptyMsg) emptyMsg.remove();
+
+  let card = document.getElementById('card-' + t.id);
+  const isPending = t.status === 'pending';
+  const confColor = t.confidence >= 80 ? 'var(--low)' : (t.confidence >= 60 ? 'var(--medium)' : 'var(--critical)');
+
+  const html = `
+    <div class="card-top">
+      <span class="card-id">${t.id.slice(0,8)} · ${t.category || (isPending ? 'classifying…' : '—')}</span>
+      <span class="conf" style="color:${confColor}">${isPending ? '…' : (t.confidence ?? '—') + '%'}</span>
+    </div>
+    <div class="card-text">${escapeHtml(t.text.slice(0,140))}${t.text.length>140?'…':''}</div>
+    ${!isPending ? `<div class="card-response"><span class="lbl">Draft response</span>${escapeHtml(t.draft_response || t.error || '')}</div>` : ''}
+    ${t.escalate ? '<div class="escalate-flag">⚠ Low confidence — escalate to human agent</div>' : ''}
+  `;
+
+  if(card){
+    card.className = 'card' + (isPending ? ' pending' : '') + (t.escalate ? ' escalate' : '');
+    card.innerHTML = html;
+  }else{
+    card = document.createElement('div');
+    card.id = 'card-' + t.id;
+    card.className = 'card' + (isPending ? ' pending' : '') + (t.escalate ? ' escalate' : '');
+    card.innerHTML = html;
+    lane.appendChild(card);
+  }
+
+  ['critical','medium','low'].forEach(u => {
+    document.getElementById('count-' + u).textContent =
+      Object.values(tickets).filter(x => (x.urgency || 'medium') === u).length;
+  });
+}
+
+function escapeHtml(str){
+  const d = document.createElement('div');
+  d.textContent = str || '';
+  return d.innerHTML;
+}
+
+function updateMetrics(){
+  const all = Object.values(tickets);
+  const done = all.filter(t => t.status === 'done');
+  document.getElementById('m-total').textContent = all.length;
+  document.getElementById('m-escalated').textContent = all.filter(t => t.escalate).length;
+  const avgConf = done.length ? Math.round(done.reduce((a,t)=>a+(t.confidence||0),0) / done.length) : null;
+  document.getElementById('m-conf').textContent = avgConf !== null ? avgConf + '%' : '—';
+  document.getElementById('m-time').textContent = (all.length * 4) + 'm';
+}
+
+refreshAll();
+</script>
+</body>
+</html>
